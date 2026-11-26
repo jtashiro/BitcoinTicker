@@ -4,12 +4,23 @@ on:
   push:
     branches:
       - main
+    # Changes that can't affect the app don't need a Play release.
+    paths-ignore:
+      - '**.md'
+      - '.idea/**'
+      - 'app/src/main/playstore/**'
   workflow_dispatch:
     inputs:
       track:
         description: 'Play store track to publish to (internal, alpha, beta, production)'
         required: false
         default: 'production'
+
+# Run releases one at a time and in order, so Play never receives a lower version code
+# after a higher one.
+concurrency:
+  group: ci-release
+  cancel-in-progress: false
 
 jobs:
   build-release:
@@ -21,12 +32,13 @@ jobs:
       HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
+          # Full history: versionCode is the commit count.
           fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -69,7 +81,7 @@ jobs:
 
       - name: Upload mapping file as artifact (optional)
         if: ${{ hashFiles('app/build/outputs/mapping/release/mapping.txt') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: mapping.txt
           path: app/build/outputs/mapping/release/mapping.txt
@@ -81,20 +93,28 @@ jobs:
           echo "Publishing to Play track: $TRACK"
           ./gradlew :app:publishReleaseBundle -PplayServiceAccountCredentials=play-service-account.json -Ptrack="$TRACK" --no-daemon
 
+      # A tag and GitHub release are made once per version name (major.minor.commitCount), so a
+      # re-run of the same commit publishes but doesn't touch the existing tag or release.
       - name: Create Git tag
         id: tag
         run: |
           VERSION=$(./gradlew -q :app:printVersion | sed -n 's/Version Name: //p' | tr -d '\r')
           TAG_NAME="v${VERSION}"
-          echo "Tagging $TAG_NAME"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag $TAG_NAME || true
-          git push origin --tags || true
-          echo "tag=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          git fetch --tags --force --quiet origin
+          if git rev-parse -q --verify "refs/tags/$TAG_NAME" >/dev/null; then
+            echo "::warning::Tag $TAG_NAME already exists, so this build was published to Play but not tagged, and the $TAG_NAME GitHub release was left unchanged."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tagging $TAG_NAME"
+            git tag "$TAG_NAME"
+            git push origin "refs/tags/$TAG_NAME"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create GitHub Release with AAB
-        uses: softprops/action-gh-release@v1
+        if: steps.tag.outputs.new == 'true'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.tag }}
