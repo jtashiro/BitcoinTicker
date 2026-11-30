@@ -226,7 +226,7 @@ play {
     // Publish app bundles by default (AAB)
     defaultToAppBundles.set(true)
     // Default track for automated publishing — change to `internal`/`beta` as needed
-    track.set("production")
+    track.set("alpha") // Play Console's "Closed testing"
 }
 
 abstract class InstallDebugSoftlyTask @Inject constructor(private val execOps: ExecOperations) : DefaultTask() {

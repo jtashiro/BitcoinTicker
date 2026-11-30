@@ -14,7 +14,7 @@ on:
       track:
         description: 'Play store track to publish to (internal, alpha, beta, production)'
         required: false
-        default: 'production'
+        default: 'alpha'
 
 # Run releases one at a time and in order, so Play never receives a lower version code
 # after a higher one.
@@ -89,7 +89,7 @@ jobs:
       - name: Publish to Google Play (Gradle Play Publisher)
         if: env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
         run: |
-          TRACK="${{ github.event.inputs.track || 'production' }}"
+          TRACK="${{ github.event.inputs.track || 'alpha' }}"
           echo "Publishing to Play track: $TRACK"
           ./gradlew :app:publishReleaseBundle -PplayServiceAccountCredentials=play-service-account.json -Ptrack="$TRACK" --no-daemon
 
